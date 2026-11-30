@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var version = "2026.11.19"
+var version = "2026.11.30"
 
 // newRootCmd builds a fresh command tree. Tests should call this rather than
 // sharing package-level command state.

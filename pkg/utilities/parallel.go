@@ -49,6 +49,7 @@ func resolveMaxConcurrent(maxConcurrent int) int {
 }
 
 // RunCommandParallel runs the given command concurrently in each directory.
+// Each directory's output is printed as soon as that command finishes.
 // maxConcurrent limits parallelism; values <= 0 use DefaultMaxConcurrent().
 // Returns ctx.Err() when the context is cancelled before all work finishes.
 func RunCommandParallel(ctx context.Context, commandName string, args []string, dirs []ParallelDir, maxConcurrent int) error {
@@ -82,10 +83,13 @@ func runCommandParallel(ctx context.Context, commandName string, args []string, 
 		limit = len(dirs)
 	}
 
-	results := make([]dirResult, len(dirs))
 	jobs := make(chan int)
 
-	var wg sync.WaitGroup
+	var (
+		mu     sync.Mutex
+		failed []dirFailure
+		wg     sync.WaitGroup
+	)
 	for range limit {
 		wg.Add(1)
 		go func() {
@@ -94,7 +98,13 @@ func runCommandParallel(ctx context.Context, commandName string, args []string, 
 				if ctx.Err() != nil {
 					return
 				}
-				results[i] = buildParallelDirOutput(ctx, dirs[i], commandName, args)
+				result := buildParallelDirOutput(ctx, dirs[i], commandName, args)
+				mu.Lock()
+				fmt.Print(result.display)
+				if result.failure != nil {
+					failed = append(failed, *result.failure)
+				}
+				mu.Unlock()
 			}
 		}()
 	}
@@ -109,17 +119,6 @@ sendLoop:
 	}
 	close(jobs)
 	wg.Wait()
-
-	var failed []dirFailure
-	for _, result := range results {
-		if result.display == "" {
-			continue
-		}
-		fmt.Print(result.display)
-		if result.failure != nil {
-			failed = append(failed, *result.failure)
-		}
-	}
 
 	sort.Slice(failed, func(i, j int) bool {
 		return failed[i].Name < failed[j].Name

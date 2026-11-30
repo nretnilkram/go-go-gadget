@@ -58,9 +58,40 @@ func TestRunCommandParallel_Completes(t *testing.T) {
 	if !strings.Contains(out, "[pwd]") {
 		t.Fatalf("expected [pwd] command display in output, got:\n%s", out)
 	}
-	// Deterministic order: repo-a before repo-b.
-	if strings.Index(out, "REPO-A") > strings.Index(out, "REPO-B") {
-		t.Fatalf("expected REPO-A before REPO-B in output, got:\n%s", out)
+}
+
+func TestRunCommandParallel_PrintsAsCompleted(t *testing.T) {
+	tmp := t.TempDir()
+	dirSlow := filepath.Join(tmp, "slow")
+	dirFast := filepath.Join(tmp, "fast")
+	for _, path := range []string{dirSlow, dirFast} {
+		if err := os.Mkdir(path, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dirSlow, "work.sh"), []byte("#!/bin/sh\nsleep 0.3\necho slow\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirFast, "work.sh"), []byte("#!/bin/sh\necho fast\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	out := captureStdout(t, func() {
+		if err := RunCommandParallel(context.Background(), "./work.sh", nil, []ParallelDir{
+			{Name: "slow", Path: dirSlow},
+			{Name: "fast", Path: dirFast},
+		}, 2); err != nil {
+			t.Errorf("RunCommandParallel returned unexpected error: %v", err)
+		}
+	})
+
+	fastIdx := strings.Index(out, "FAST")
+	slowIdx := strings.Index(out, "SLOW")
+	if fastIdx < 0 || slowIdx < 0 {
+		t.Fatalf("expected both FAST and SLOW headers, got:\n%s", out)
+	}
+	if fastIdx > slowIdx {
+		t.Fatalf("expected fast dir to print before slow dir finished, got:\n%s", out)
 	}
 }
 
